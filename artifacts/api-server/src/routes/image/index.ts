@@ -16,12 +16,12 @@ const STYLE_PROMPTS: Record<string, string> = {
   portrait: "professional portrait, studio lighting, bokeh background, detailed face, high resolution",
 };
 
-async function generateWithHF(prompt: string): Promise<Buffer> {
+async function generateWithFlux(prompt: string): Promise<Buffer> {
   const hfToken = process.env.HF_TOKEN;
   if (!hfToken) throw new Error("HF_TOKEN not configured");
 
   const response = await fetch(
-    "https://api-inference.huggingface.co/models/stabilityai/stable-diffusion-xl-base-1.0",
+    "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
     {
       method: "POST",
       headers: {
@@ -30,7 +30,7 @@ async function generateWithHF(prompt: string): Promise<Buffer> {
       },
       body: JSON.stringify({
         inputs: prompt,
-        parameters: { guidance_scale: 7.5, num_inference_steps: 30 },
+        parameters: { num_inference_steps: 4 },
       }),
     }
   );
@@ -38,7 +38,7 @@ async function generateWithHF(prompt: string): Promise<Buffer> {
   if (!response.ok) {
     const errText = await response.text();
     if (response.status === 503) throw new Error("Model is loading, please try again in 20 seconds");
-    throw new Error(`HF API error ${response.status}: ${errText.substring(0, 200)}`);
+    throw new Error(`Image generation failed (${response.status}): ${errText.substring(0, 150)}`);
   }
 
   const arrayBuffer = await response.arrayBuffer();
@@ -53,12 +53,11 @@ router.post("/generate", async (req, res) => {
   }
 
   const { prompt, style } = parsed.data;
-
   const styleEnhancement = style ? (STYLE_PROMPTS[style] ?? "") : "";
   const fullPrompt = styleEnhancement ? `${prompt}, ${styleEnhancement}` : prompt;
 
   try {
-    const imageBuffer = await generateWithHF(fullPrompt);
+    const imageBuffer = await generateWithFlux(fullPrompt);
     const imageBase64 = imageBuffer.toString("base64");
 
     const [item] = await db.insert(galleryItems).values({
