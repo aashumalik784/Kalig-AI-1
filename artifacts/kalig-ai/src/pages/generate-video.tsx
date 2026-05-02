@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useGenerateVideo, getGetGalleryQueryKey, getGetGalleryStatsQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Video, Sparkles, AlertCircle, Clock, Info } from "lucide-react";
+import { Video, Sparkles, AlertCircle, Clock, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const STYLES = [
@@ -16,65 +15,93 @@ const STYLES = [
   { id: "moral_story", label: "Moral Story", description: "Educational content" },
 ] as const;
 
-const DURATIONS = [5, 10, 30, 60] as const;
+const DURATIONS = [5, 10] as const;
 
 type Style = typeof STYLES[number]["id"];
+
+interface VideoResult {
+  id?: number;
+  status: string;
+  message?: string;
+  videoUrl?: string | null;
+  taskId?: string;
+  error?: string;
+}
 
 export default function GenerateVideo() {
   const queryClient = useQueryClient();
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState<Style>("cinematic");
   const [duration, setDuration] = useState<number>(5);
-  const [apiKey, setApiKey] = useState("");
-  const [result, setResult] = useState<{ status: string; message?: string; videoUrl?: string | null } | null>(null);
+  const [result, setResult] = useState<VideoResult | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const generateMutation = useGenerateVideo({
     mutation: {
       onSuccess: (data) => {
-        setResult({ status: data.status, message: data.message ?? undefined, videoUrl: data.videoUrl ?? null });
+        const res = data as VideoResult;
+        setResult(res);
         queryClient.invalidateQueries({ queryKey: getGetGalleryQueryKey() });
         queryClient.invalidateQueries({ queryKey: getGetGalleryStatsQueryKey() });
+        if (res.status === "processing" && res.taskId) {
+          startPolling(res.taskId);
+        }
+      },
+      onError: (err: unknown) => {
+        const msg = (err as { message?: string })?.message ?? "Generation failed";
+        setResult({ status: "failed", error: msg });
       },
     },
   });
 
+  const startPolling = (taskId: string) => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/video/status/${taskId}`);
+        const data = await res.json() as { status: string; videoUrl?: string | null };
+        if (data.status === "completed" || data.status === "failed") {
+          clearInterval(pollRef.current!);
+          pollRef.current = null;
+          setResult((prev) => ({ ...prev!, status: data.status, videoUrl: data.videoUrl ?? null }));
+          queryClient.invalidateQueries({ queryKey: getGetGalleryQueryKey() });
+        }
+      } catch {
+        // keep polling
+      }
+    }, 10000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, []);
+
   const handleGenerate = () => {
     if (!prompt.trim()) return;
     setResult(null);
-    generateMutation.mutate({
-      data: {
-        prompt,
-        style,
-        duration,
-        apiKey: apiKey.trim() || undefined,
-      },
-    });
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    generateMutation.mutate({ data: { prompt, style, duration } });
   };
 
   return (
     <div className="flex flex-col lg:flex-row h-full min-h-[calc(100vh-4rem)]">
-      {/* Controls Panel */}
       <div className="w-full lg:w-96 border-b lg:border-b-0 lg:border-r border-border/50 bg-card/30 p-6 overflow-y-auto flex-shrink-0">
-        <div className="mb-6">
+        <div className="mb-5">
           <h1 className="text-2xl font-bold text-foreground mb-1">Video Generation</h1>
           <p className="text-sm text-muted-foreground">Create AI-powered videos from text</p>
         </div>
 
-        {/* Kling API Key Notice */}
-        <div className="mb-6 p-4 rounded-lg border border-accent/20 bg-accent/5">
-          <div className="flex items-start gap-2">
-            <Info className="h-4 w-4 text-accent flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-xs font-medium text-accent mb-1">Kling AI Required</p>
-              <p className="text-xs text-muted-foreground">
-                Real video generation uses Kling AI. Add your API key below for actual video output, or generate a demo request.
-              </p>
-            </div>
+        <div className="mb-5 p-3 rounded-lg border border-green-500/30 bg-green-500/5 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-green-400 flex-shrink-0" />
+          <div>
+            <p className="text-xs font-medium text-green-400">Kling AI Connected</p>
+            <p className="text-xs text-muted-foreground">Your API key is configured and ready</p>
           </div>
         </div>
 
-        {/* Prompt */}
-        <div className="mb-6">
+        <div className="mb-5">
           <label className="text-sm font-medium text-foreground block mb-2">Video Prompt</label>
           <Textarea
             value={prompt}
@@ -85,8 +112,7 @@ export default function GenerateVideo() {
           />
         </div>
 
-        {/* Style */}
-        <div className="mb-6">
+        <div className="mb-5">
           <label className="text-sm font-medium text-foreground block mb-3">Video Style</label>
           <div className="grid grid-cols-2 gap-2">
             {STYLES.map((s) => (
@@ -108,8 +134,7 @@ export default function GenerateVideo() {
           </div>
         </div>
 
-        {/* Duration */}
-        <div className="mb-6">
+        <div className="mb-8">
           <label className="text-sm font-medium text-foreground block mb-3">Duration</label>
           <div className="flex gap-2">
             {DURATIONS.map((d) => (
@@ -128,56 +153,29 @@ export default function GenerateVideo() {
               </button>
             ))}
           </div>
+          <p className="text-[11px] text-muted-foreground mt-1.5">Kling AI v1 supports 5s and 10s videos</p>
         </div>
 
-        {/* Kling API Key */}
-        <div className="mb-8">
-          <label className="text-sm font-medium text-foreground block mb-2">
-            Kling AI API Key <span className="text-muted-foreground font-normal">(optional)</span>
-          </label>
-          <Input
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder="sk-kling-..."
-            className="bg-background/50 border-border/50 focus:border-primary/50"
-            disabled={generateMutation.isPending}
-          />
-          <p className="text-[11px] text-muted-foreground mt-1">
-            Get your key from <span className="text-accent">klingai.com</span>
-          </p>
-        </div>
-
-        {/* Generate Button */}
         <Button
           onClick={handleGenerate}
           disabled={generateMutation.isPending || !prompt.trim()}
           className="w-full bg-primary hover:bg-primary/90 text-primary-foreground h-12 text-base font-semibold shadow-lg shadow-primary/20 transition-all duration-300"
         >
           {generateMutation.isPending ? (
-            <>
-              <Video className="mr-2 h-5 w-5 animate-pulse" />
-              Processing...
-            </>
+            <><Video className="mr-2 h-5 w-5 animate-pulse" />Submitting to Kling AI...</>
           ) : (
-            <>
-              <Video className="mr-2 h-5 w-5" />
-              Generate Video
-            </>
+            <><Video className="mr-2 h-5 w-5" />Generate Video</>
           )}
         </Button>
 
         {generateMutation.isError && (
           <div className="mt-4 flex items-start gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
             <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-            <p className="text-xs text-destructive">
-              Generation failed. Please check your API key or try again.
-            </p>
+            <p className="text-xs text-destructive">Generation failed. Please try again.</p>
           </div>
         )}
       </div>
 
-      {/* Preview Area */}
       <div className="flex-1 flex items-center justify-center p-8 bg-background/50">
         {generateMutation.isPending ? (
           <div className="flex flex-col items-center gap-4 text-center">
@@ -187,65 +185,49 @@ export default function GenerateVideo() {
                 <Video className="h-12 w-12 text-primary/40 animate-pulse" />
               </div>
             </div>
-            <div>
-              <p className="text-foreground font-medium mb-1">Processing your video request...</p>
-              <p className="text-sm text-muted-foreground">Video generation takes 2-3 minutes</p>
-            </div>
+            <p className="text-foreground font-medium">Submitting to Kling AI...</p>
+            <p className="text-sm text-muted-foreground">This takes a moment</p>
           </div>
         ) : result ? (
           <div className="flex flex-col items-center gap-6 max-w-lg w-full">
-            <div
-              className={cn(
-                "w-full p-6 rounded-2xl border text-center",
-                result.status === "demo"
-                  ? "border-accent/30 bg-accent/5"
-                  : result.status === "processing"
-                  ? "border-primary/30 bg-primary/5"
-                  : "border-green-500/30 bg-green-500/5"
-              )}
-            >
-              {result.status === "demo" ? (
-                <>
-                  <div className="w-16 h-16 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center mx-auto mb-4">
-                    <Info className="h-7 w-7 text-accent" />
-                  </div>
-                  <h3 className="text-lg font-semibold text-foreground mb-2">Request Saved</h3>
-                  <p className="text-sm text-muted-foreground mb-4">{result.message}</p>
-                  <p className="text-sm text-foreground font-medium mb-3">To generate real videos:</p>
-                  <ol className="text-sm text-muted-foreground text-left space-y-2 bg-background/30 rounded-lg p-4">
-                    <li className="flex gap-2">
-                      <span className="text-primary font-bold">1.</span>
-                      <span>Visit <span className="text-accent">klingai.com</span> and create an account</span>
-                    </li>
-                    <li className="flex gap-2">
-                      <span className="text-primary font-bold">2.</span>
-                      <span>Get your API key from the developer dashboard</span>
-                    </li>
-                    <li className="flex gap-2">
-                      <span className="text-primary font-bold">3.</span>
-                      <span>Add the API key in the field and generate again</span>
-                    </li>
-                  </ol>
-                </>
-              ) : result.status === "processing" ? (
+            <div className={cn(
+              "w-full p-6 rounded-2xl border text-center",
+              result.status === "failed" ? "border-destructive/30 bg-destructive/5"
+              : result.status === "processing" ? "border-primary/30 bg-primary/5"
+              : result.status === "completed" ? "border-green-500/30 bg-green-500/5"
+              : "border-accent/30 bg-accent/5"
+            )}>
+              {result.status === "processing" ? (
                 <>
                   <div className="w-16 h-16 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-4">
                     <Clock className="h-7 w-7 text-primary animate-pulse" />
                   </div>
                   <h3 className="text-lg font-semibold text-foreground mb-2">Video Processing</h3>
-                  <p className="text-sm text-muted-foreground">{result.message}</p>
+                  <p className="text-sm text-muted-foreground mb-3">Kling AI is generating your video. This takes 2-3 minutes.</p>
+                  <div className="w-full bg-background/50 rounded-full h-2 overflow-hidden">
+                    <div className="h-full bg-primary rounded-full animate-[pulse_2s_ease-in-out_infinite] w-1/2" />
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-2">Auto-checking status every 10 seconds...</p>
                 </>
-              ) : (
+              ) : result.status === "completed" ? (
                 <>
                   <Sparkles className="h-7 w-7 text-green-500 mx-auto mb-3" />
                   <h3 className="text-lg font-semibold text-foreground mb-2">Video Ready!</h3>
                   {result.videoUrl && (
-                    <video
-                      src={result.videoUrl}
-                      controls
-                      className="w-full rounded-lg mt-3"
-                    />
+                    <video src={result.videoUrl} controls className="w-full rounded-lg mt-3" />
                   )}
+                </>
+              ) : result.status === "failed" ? (
+                <>
+                  <AlertCircle className="h-7 w-7 text-destructive mx-auto mb-3" />
+                  <h3 className="text-lg font-semibold text-foreground mb-2">Generation Failed</h3>
+                  <p className="text-sm text-muted-foreground">{result.error ?? "Kling AI returned an error. Please try again."}</p>
+                </>
+              ) : (
+                <>
+                  <Clock className="h-7 w-7 text-accent mx-auto mb-3" />
+                  <h3 className="text-lg font-semibold text-foreground mb-2">Request Saved</h3>
+                  <p className="text-sm text-muted-foreground">{result.message}</p>
                 </>
               )}
             </div>
@@ -262,7 +244,7 @@ export default function GenerateVideo() {
             <div>
               <h3 className="text-lg font-semibold text-foreground mb-1">Create Your Video</h3>
               <p className="text-sm text-muted-foreground">
-                Generate cinematic videos, moral stories, cartoon animations, and more using advanced AI.
+                Generate cinematic videos, moral stories, cartoon animations using Kling AI.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 w-full mt-2">
