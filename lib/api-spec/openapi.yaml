@@ -3,20 +3,25 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Kalig AI Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: image
+    description: AI Image generation and enhancement
+  - name: video
+    description: AI Video generation
+  - name: gallery
+    description: User gallery and history
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +29,121 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /image/generate:
+    post:
+      operationId: generateImage
+      tags: [image]
+      summary: Generate image from text prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateImageBody"
+      responses:
+        "200":
+          description: Generated image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedImageResult"
+
+  /image/enhance:
+    post:
+      operationId: enhanceImage
+      tags: [image]
+      summary: Enhance or edit an existing image with AI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnhanceImageBody"
+      responses:
+        "200":
+          description: Enhanced image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedImageResult"
+
+  /video/generate:
+    post:
+      operationId: generateVideo
+      tags: [video]
+      summary: Generate a video from text prompt (requires Kling AI API key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateVideoBody"
+      responses:
+        "200":
+          description: Video generation started or completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoGenerationResult"
+
+  /gallery:
+    get:
+      operationId: getGallery
+      tags: [gallery]
+      summary: Get all generated media items
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [image, video, all]
+          description: Filter by media type
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: List of gallery items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GalleryResponse"
+
+  /gallery/{id}:
+    delete:
+      operationId: deleteGalleryItem
+      tags: [gallery]
+      summary: Delete a gallery item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+
+  /gallery/stats:
+    get:
+      operationId: getGalleryStats
+      tags: [gallery]
+      summary: Get gallery statistics
+      responses:
+        "200":
+          description: Gallery statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GalleryStats"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +154,180 @@ components:
       required:
         - status
 
+    GenerateImageBody:
+      type: object
+      properties:
+        prompt:
+          type: string
+          description: Text description of the image to generate
+        style:
+          type: string
+          enum: [realistic, cinematic, cartoon, anime, artistic, portrait]
+          description: Style of image to generate
+        size:
+          type: string
+          enum: ["1024x1024", "1536x1024", "1024x1536"]
+          default: "1024x1024"
+        quality:
+          type: string
+          enum: [standard, hd]
+          default: standard
+      required:
+        - prompt
+
+    EnhanceImageBody:
+      type: object
+      properties:
+        imageBase64:
+          type: string
+          description: Base64 encoded image to enhance
+        enhancementType:
+          type: string
+          enum: [enhance, unblur, upscale, restore, colorize]
+          description: Type of enhancement to apply
+        prompt:
+          type: string
+          description: Additional instructions for the AI
+      required:
+        - imageBase64
+        - enhancementType
+
+    GeneratedImageResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        imageBase64:
+          type: string
+        prompt:
+          type: string
+        style:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - imageBase64
+        - prompt
+        - createdAt
+
+    GenerateVideoBody:
+      type: object
+      properties:
+        prompt:
+          type: string
+          description: Text description of the video to generate
+        style:
+          type: string
+          enum: [cinematic, cartoon, anime, realistic, moral_story]
+          description: Style of video
+        duration:
+          type: integer
+          description: Duration in seconds (5-60)
+          default: 5
+        apiKey:
+          type: string
+          description: Optional Kling AI API key
+      required:
+        - prompt
+
+    VideoGenerationResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+          enum: [pending, processing, completed, failed, demo]
+        videoUrl:
+          type: string
+        prompt:
+          type: string
+        style:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - status
+        - prompt
+        - createdAt
+
+    GalleryItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [image, video]
+        prompt:
+          type: string
+        style:
+          type: string
+        imageBase64:
+          type: string
+        videoUrl:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - type
+        - prompt
+        - createdAt
+
+    GalleryResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GalleryItem"
+        total:
+          type: integer
+      required:
+        - items
+        - total
+
+    GalleryStats:
+      type: object
+      properties:
+        totalImages:
+          type: integer
+        totalVideos:
+          type: integer
+        totalItems:
+          type: integer
+        todayCount:
+          type: integer
+        styleBreakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              style:
+                type: string
+              count:
+                type: integer
+            required:
+              - style
+              - count
+      required:
+        - totalImages
+        - totalVideos
+        - totalItems
+        - todayCount
+        - styleBreakdown
+
+    DeleteResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+      required:
+        - success

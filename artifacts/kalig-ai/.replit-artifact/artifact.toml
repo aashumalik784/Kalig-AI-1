@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Kalig AI"
+version = "1.0.0"
+id = "artifacts/kalig-ai"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23277
+
+[services.development]
+run = "pnpm --filter @workspace/kalig-ai run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/kalig-ai", "run", "build" ]
+publicDir = "artifacts/kalig-ai/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23277"
+BASE_PATH = "/"
