@@ -6,7 +6,9 @@ import jwt from "jsonwebtoken";
 const router: IRouter = Router();
 
 function generateKlingJWT(apiKey: string): string {
-  const [accessKeyId, secretKey] = apiKey.split(":");
+  const parts = apiKey.split(":");
+  const accessKeyId = parts[0];
+  const secretKey = parts.slice(1).join(":");
   if (!accessKeyId || !secretKey) {
     throw new Error("Invalid Kling API key format. Expected format: accessKeyId:secretKey");
   }
